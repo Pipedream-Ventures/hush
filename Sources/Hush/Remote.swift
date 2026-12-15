@@ -2,10 +2,10 @@ import Foundation
 import Network
 
 /// Serves this Mac's sources to peers on the tailnet, and accepts mute commands.
-/// GET /sources · POST /toggle/<id> · POST /kill/<id> · POST /silence · POST /unmute
+/// GET /sources · POST /toggle|mute|unmute|kill/<id> · POST /silence · POST /unmute
 @MainActor
 final class RemoteServer {
-    static let port: UInt16 = 47474
+    nonisolated static let port: UInt16 = 47474
     private var listener: NWListener?
     private let monitor: AudioMonitor
 
@@ -48,6 +48,8 @@ final class RemoteServer {
         switch (method, segments.first ?? "", segments.dropFirst().first) {
         case ("GET", "sources", _): break
         case ("POST", "toggle", let id?): monitor.toggle(id)
+        case ("POST", "mute", let id?): monitor.setMuted(id, true)
+        case ("POST", "unmute", let id?): monitor.setMuted(id, false)
         case ("POST", "kill", let id?): monitor.killHelpers(id)
         case ("POST", "silence", _): monitor.silenceAgents()
         case ("POST", "unmute", _): monitor.unmuteAll()

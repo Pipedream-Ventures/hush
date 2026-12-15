@@ -2,7 +2,6 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-@main
 struct HushApp: App {
     @StateObject private var monitor: AudioMonitor
     private let server: RemoteServer

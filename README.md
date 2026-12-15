@@ -8,6 +8,25 @@ Menu bar app that shows which apps are playing audio and mutes them. Built for a
 - Silence agents mutes everything playing except music and call apps (`AudioMonitor.keepPlaying`).
 - Peers: each Hush serves `http://<host>:47474` to localhost and the tailnet only. `defaults write fyi.hush peers -array seths-mac-studio` shows that Mac's sources too.
 
-Install: `./install.sh` (builds, signs with the Apple Development identity or ad hoc, installs to `~/Applications`, registers a login item). The first mute asks for System Audio Recording permission; nothing is recorded.
+## CLI
+
+```
+hush                    what's playing
+hush chrome             mute it (name or id, partial match)
+hush unmute all
+hush silence            mute everything except music and call apps
+hush kill t3            kill an app's audio helpers
+hush --host seths-mac-studio
+```
+
+The same binary runs the menu bar app; `hush` is a symlink to it.
+
+## Install
+
+```
+gh api repos/Pipedream-Ventures/hush/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
+```
+
+Or from a clone: `./install.sh` (builds, signs with the Apple Development identity or ad hoc, installs to `~/Applications`, registers a login item). The first mute asks for System Audio Recording permission; nothing is recorded.
 
 Screenshot the menu: `open ~/Applications/Hush.app --args --open-menu`.
