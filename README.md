@@ -1,32 +1,47 @@
-# Hush
+<p align="center"><img src="docs/hush.png" width="112" alt=""></p>
+<h1 align="center">Hush</h1>
+<p align="center">See which app is making noise on your Mac and mute it from the menu bar or Terminal.</p>
 
-Menu bar app that shows which apps are playing audio and mutes them. Built for agents (browser previews, T3's browser, simulators) that make noise on Seth's Macs.
+<p align="center"><img src="docs/menu-both-macs.png" width="350" alt="Hush showing two simulators playing audio on a Mac Studio, with a mute button next to each one"></p>
 
-- Icon fills when anything local is playing.
-- Each row is the owning app (Chromium/Electron/WebKit helpers roll up to T3 Code, Chrome, etc.; iOS sim apps show as Simulator · App).
-- Speaker button mutes that app with a private Core Audio process tap (macOS 14.4+). ⊗ kills the helper processes, never the app.
-- Silence agents mutes everything playing except music and call apps (`AudioMonitor.keepPlaying`).
-- Peers: each Hush serves `http://<host>:47474` to localhost and the tailnet only. `defaults write fyi.hush peers -array seths-mac-studio` shows that Mac's sources too.
-
-## CLI
-
+```sh
+hush             # See what's playing
+hush chrome      # Mute Chrome
+hush silence     # Silence agents
 ```
-hush                    what's playing
-hush chrome             mute it (name or id, partial match)
-hush unmute all
-hush silence            mute everything except music and call apps
-hush kill t3            kill an app's audio helpers
-hush --host seths-mac-studio
-```
-
-The same binary runs the menu bar app; `hush` is a symlink to it.
 
 ## Install
 
-```
-gh api repos/Pipedream-Ventures/hush/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
+You’ll need macOS 14.4 or later, Swift 6 and the [GitHub CLI](https://cli.github.com/) signed in with access to this repo.
+
+```sh
+gh repo clone Pipedream-Ventures/hush && cd hush && ./install.sh
 ```
 
-Or from a clone: `./install.sh` (builds, signs with the Apple Development identity or ad hoc, installs to `~/Applications`, registers a login item). The first mute asks for System Audio Recording permission; nothing is recorded.
+Already cloned it? Run `./install.sh`. Hush installs in `~/Applications`, links `hush` in `/usr/local/bin` or `~/.local/bin` and starts at login.
 
-Screenshot the menu: `open ~/Applications/Hush.app --args --open-menu`.
+## How it works
+
+When an agent starts a video in T3’s browser, Hush shows **T3 Code** instead of a list of browser helpers. Click the speaker to mute the app with a Core Audio process tap. The video keeps playing. Click again to hear it, or run `hush unmute all`.
+
+**Silence agents** mutes everything playing right now except Music, Spotify, Podcasts, FaceTime, Zoom, TV, Slack and QuickTime Player. It also mutes calls in a browser.
+
+## FAQ
+
+**Why does macOS ask for System Audio Recording?**
+
+The first time you mute an app, macOS asks for permission to route its audio through a silent tap. Hush records nothing. You can change access in System Settings → Privacy & Security → Screen & System Audio Recording.
+
+**Where’s the icon?**
+
+On a MacBook, the notch can hide the speaker. Hold ⌘ and drag another menu bar icon to make room, or use `hush` in Terminal.
+
+**Can I mute a simulator on another Mac?**
+
+Run Hush on both Macs and connect them to the same Tailscale network. Try `hush --host mac-studio` with the other Mac’s Tailscale name. To keep it in the menu, run `defaults write fyi.hush peers -array mac-studio`, then quit and reopen Hush.
+
+Hush accepts commands on port 47474 from localhost and Tailscale addresses. The peers list controls which Macs appear in the menu. Any device that can reach that port over Tailscale can control Hush.
+
+---
+
+[Changelog](CHANGELOG.md) · [Releases](https://github.com/Pipedream-Ventures/hush/releases) · <!-- Pipedream logo -->[Pipedream Ventures](https://github.com/Pipedream-Ventures)
