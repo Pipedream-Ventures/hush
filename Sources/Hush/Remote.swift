@@ -1,0 +1,97 @@
+import Foundation
+import Network
+
+/// Serves this Mac's sources to peers on the tailnet, and accepts mute commands.
+/// GET /sources · POST /toggle/<id> · POST /kill/<id> · POST /silence · POST /unmute
+@MainActor
+final class RemoteServer {
+    static let port: UInt16 = 47474
+    private var listener: NWListener?
+    private let monitor: AudioMonitor
+
+    init(monitor: AudioMonitor) {
+        self.monitor = monitor
+        listener = try? NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: Self.port)!)
+        listener?.newConnectionHandler = { [weak self] connection in
+            Task { @MainActor in self?.accept(connection) }
+        }
+        listener?.start(queue: .main)
+    }
+
+    /// Only localhost and Tailscale addresses (100.64.0.0/10, fd7a:115c:a1e0::/48).
+    private func allowed(_ endpoint: NWEndpoint) -> Bool {
+        guard case let .hostPort(host, _) = endpoint else { return false }
+        let ip = "\(host)".split(separator: "%").first.map(String.init) ?? ""
+        if ip == "127.0.0.1" || ip == "::1" || ip.hasPrefix("fd7a:115c:a1e0:") { return true }
+        let octets = ip.split(separator: ".").compactMap { Int($0) }
+        return octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1])
+    }
+
+    private func accept(_ connection: NWConnection) {
+        guard allowed(connection.endpoint) else { connection.cancel(); return }
+        connection.start(queue: .main)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                let parts = request.split(separator: "\r\n").first?.split(separator: " ") ?? []
+                let (status, body) = parts.count >= 2 ? self.handle(String(parts[0]), String(parts[1])) : (400, Data())
+                var head = "HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                if status != 200 { head = head.replacingOccurrences(of: " OK", with: " Error") }
+                connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+    }
+
+    private func handle(_ method: String, _ path: String) -> (Int, Data) {
+        let segments = path.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
+        switch (method, segments.first ?? "", segments.dropFirst().first) {
+        case ("GET", "sources", _): break
+        case ("POST", "toggle", let id?): monitor.toggle(id)
+        case ("POST", "kill", let id?): monitor.killHelpers(id)
+        case ("POST", "silence", _): monitor.silenceAgents()
+        case ("POST", "unmute", _): monitor.unmuteAll()
+        default: return (404, Data())
+        }
+        return (200, (try? JSONEncoder().encode(monitor.sources)) ?? Data())
+    }
+}
+
+/// Polls one peer Mac's Hush.
+@MainActor
+final class Peer: ObservableObject, Identifiable {
+    let host: String
+    @Published private(set) var sources: [Source] = []
+    @Published private(set) var reachable = false
+    private var timer: Timer?
+
+    nonisolated var id: String { host }
+    var displayName: String { host.replacingOccurrences(of: "seths-", with: "").replacingOccurrences(of: "-", with: " ").capitalized }
+
+    init(host: String) {
+        self.host = host
+        Task { await poll() }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { await self?.poll() }
+        }
+    }
+
+    func poll() async { await send("GET", "sources") }
+
+    func send(_ method: String, _ path: String) async {
+        var request = URLRequest(url: URL(string: "http://\(host):\(RemoteServer.port)/\(path)")!, timeoutInterval: 3)
+        request.httpMethod = method
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            sources = try JSONDecoder().decode([Source].self, from: data)
+            reachable = true
+        } catch {
+            reachable = false
+        }
+    }
+
+    func action(_ verb: String, _ id: String? = nil) {
+        let path = id.map { "\(verb)/\($0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? $0)" } ?? verb
+        Task { await send("POST", path) }
+    }
+}
