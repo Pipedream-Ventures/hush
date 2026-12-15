@@ -31,7 +31,8 @@ swift build -c release >/dev/null
 app="$HOME/Applications/Hush.app"
 pkill -x Hush 2>/dev/null || true
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Resources/Hush.icns "$app/Contents/Resources/"
 cp .build/release/Hush "$app/Contents/MacOS/Hush"
 cp Info.plist "$app/Contents/Info.plist"
 
