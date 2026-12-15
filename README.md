@@ -44,4 +44,10 @@ Hush accepts commands on port 47474 from localhost and Tailscale addresses. The 
 
 ---
 
-[Changelog](CHANGELOG.md) · [Releases](https://github.com/Pipedream-Ventures/hush/releases) · <!-- Pipedream logo -->[Pipedream Ventures](https://github.com/Pipedream-Ventures)
+<p align="center">
+  <a href="https://github.com/Pipedream-Ventures/hush/releases">Releases</a> · <a href="CHANGELOG.md">Changelog</a>
+</p>
+<p align="center">
+  <a href="https://github.com/Pipedream-Ventures"><img src="docs/pipedream.png" width="84" alt="Pipedream Ventures"></a><br>
+  Made by <a href="https://github.com/Pipedream-Ventures">Pipedream Ventures</a>
+</p>
