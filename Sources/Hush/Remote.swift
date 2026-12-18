@@ -36,7 +36,9 @@ final class RemoteServer {
                 let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let parts = request.split(separator: "\r\n").first?.split(separator: " ") ?? []
                 let (status, body) = parts.count >= 2 ? self.handle(String(parts[0]), String(parts[1])) : (400, Data())
-                var head = "HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                var head = "HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\n"
+                    + "X-Hush-Name: \(Device.local.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")\r\n"
+                    + "X-Hush-Device: \(Device.local.kind.rawValue)\r\nConnection: close\r\n\r\n"
                 if status != 200 { head = head.replacingOccurrences(of: " OK", with: " Error") }
                 connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
             }
@@ -65,10 +67,27 @@ final class Peer: ObservableObject, Identifiable {
     let host: String
     @Published private(set) var sources: [Source] = []
     @Published private(set) var reachable = false
+    @Published private(set) var name: String?
+    @Published private(set) var reportedKind: Device.Kind?
     private var timer: Timer?
 
     nonisolated var id: String { host }
-    var displayName: String { host.replacingOccurrences(of: "seths-", with: "").replacingOccurrences(of: "-", with: " ").capitalized }
+    /// The peer's own computer name, or its hostname made readable ("macbook-pro" → "MacBook Pro").
+    var displayName: String {
+        if let name { return name }
+        let base = host.split(separator: ".").first.map(String.init) ?? host
+        return base.replacingOccurrences(of: "-", with: " ").capitalized
+            .replacingOccurrences(of: "Macbook", with: "MacBook").replacingOccurrences(of: "Imac", with: "iMac")
+    }
+    /// Older Hush versions don't say what they run on, so guess from the hostname.
+    var kind: Device.Kind {
+        if let reportedKind { return reportedKind }
+        let host = host.lowercased()
+        if host.contains("macbook") || host.contains("mbp") || host.contains("laptop") { return .laptop }
+        if host.contains("studio") { return .studio }
+        if host.contains("mini") { return .mini }
+        return .desktop
+    }
 
     init(host: String) {
         self.host = host
@@ -84,8 +103,12 @@ final class Peer: ObservableObject, Identifiable {
         var request = URLRequest(url: URL(string: "http://\(host):\(RemoteServer.port)/\(path)")!, timeoutInterval: 3)
         request.httpMethod = method
         do {
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
             sources = try JSONDecoder().decode([Source].self, from: data)
+            if let http = response as? HTTPURLResponse {
+                name = http.value(forHTTPHeaderField: "X-Hush-Name")?.removingPercentEncoding
+                reportedKind = http.value(forHTTPHeaderField: "X-Hush-Device").flatMap(Device.Kind.init)
+            }
             reachable = true
         } catch {
             reachable = false

@@ -1,30 +1,45 @@
-<p align="center"><img src="docs/hush.png" width="112" alt=""></p>
+<p align="center"><img src="docs/hush.png" width="128" alt=""></p>
 <h1 align="center">Hush</h1>
 <p align="center">See which app is making noise on your Mac and mute it from the menu bar or Terminal.</p>
 
-<p align="center"><img src="docs/menu-both-macs.png" width="350" alt="Hush showing two simulators playing audio on a Mac Studio, with a mute button next to each one"></p>
+<p align="center"><img src="docs/menu.png" width="380" alt="The Hush menu showing a Simulator app and Terminal playing, a muted web view, and a second Mac with nothing playing"></p>
+
+Hush lists every app playing audio, including the helper processes browsers, web views and the iOS Simulator use to play it, and mutes any of them with one click. The app keeps playing. You just don't hear it.
 
 ```sh
 hush             # See what's playing
 hush chrome      # Mute Chrome
-hush silence     # Silence agents
+hush silence     # Mute everything except music and calls
+hush unmute all  # Hear everything again
 ```
 
 ## Install
 
-You’ll need macOS 14.4 or later, Swift 6 and the [GitHub CLI](https://cli.github.com/) signed in with access to this repo.
+You'll need macOS 14.4 or later and Swift 6 (`xcode-select --install`).
 
 ```sh
-gh repo clone Pipedream-Ventures/hush && cd hush && ./install.sh
+git clone https://github.com/Pipedream-Ventures/hush.git && cd hush && ./install.sh
 ```
 
-Already cloned it? Run `./install.sh`. Hush installs in `~/Applications`, links `hush` in `/usr/local/bin` or `~/.local/bin` and starts at login.
+Hush installs in `~/Applications`, links `hush` in `/usr/local/bin` or `~/.local/bin` and starts at login. Run `./install.sh` again to update.
 
 ## How it works
 
-When an agent starts a video in T3’s browser, Hush shows **T3 Code** instead of a list of browser helpers. Click the speaker to mute the app with a Core Audio process tap. The video keeps playing. Click again to hear it, or run `hush unmute all`.
+Hush groups audio by the app responsible for it, so a video in a web view shows up under the app that opened it instead of as `com.apple.WebKit.GPU`. Click the speaker (or the row) to mute it with a Core Audio process tap. Hover a row to quit just the helper processes playing audio. The app itself is never killed.
 
-**Silence agents** mutes everything playing right now except Music, Spotify, Podcasts, FaceTime, Zoom, TV, Slack and QuickTime Player. It also mutes calls in a browser.
+**Silence** mutes everything playing right now except Music, Spotify, Podcasts, FaceTime, Zoom, TV, Slack and QuickTime Player.
+
+## Other Macs
+
+Run Hush on each Mac and put them on the same [Tailscale](https://tailscale.com) network. Try `hush --host mac-studio` with the other Mac's Tailscale name. To show it in the menu:
+
+```sh
+defaults write fyi.hush peers -array mac-studio
+```
+
+Then quit and reopen Hush. Each Mac's section shows its name, its kind and whether it's online.
+
+Hush accepts commands on port 47474 from localhost and Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) only. Any device on your tailnet that can reach that port can control Hush.
 
 ## FAQ
 
@@ -32,15 +47,17 @@ When an agent starts a video in T3’s browser, Hush shows **T3 Code** instead o
 
 The first time you mute an app, macOS asks for permission to route its audio through a silent tap. Hush records nothing. You can change access in System Settings → Privacy & Security → Screen & System Audio Recording.
 
-**Where’s the icon?**
+**Where's the icon?**
 
-On a MacBook, the notch can hide the speaker. Hold ⌘ and drag another menu bar icon to make room, or use `hush` in Terminal.
+On a MacBook, the notch can hide it. Hold ⌘ and drag other menu bar icons to make room, or use `hush` in Terminal.
 
-**Can I mute a simulator on another Mac?**
+**Does muting survive a restart?**
 
-Run Hush on both Macs and connect them to the same Tailscale network. Try `hush --host mac-studio` with the other Mac’s Tailscale name. To keep it in the menu, run `defaults write fyi.hush peers -array mac-studio`, then quit and reopen Hush.
+No. Quitting Hush removes its taps and everything plays again.
 
-Hush accepts commands on port 47474 from localhost and Tailscale addresses. The peers list controls which Macs appear in the menu. Any device that can reach that port over Tailscale can control Hush.
+## License
+
+[MIT](LICENSE)
 
 ---
 
