@@ -1,5 +1,4 @@
-<p align="center"><img src="docs/hush.png" width="128" alt=""></p>
-<h1 align="center">Hush</h1>
+<p align="center"><img src="docs/social.png" width="680" alt="HUSH"></p>
 <p align="center">See which app is making noise on your Mac and mute it from the menu bar or Terminal.</p>
 
 <p align="center"><img src="docs/menu.png" width="380" alt="The Hush menu showing a Simulator app and Terminal playing, a muted web view, and a second Mac with nothing playing"></p>
