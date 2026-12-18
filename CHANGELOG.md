@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0] - 2026-12-18
+
+### Changed
+
+- A new icon and menu bar key that shows when something is playing, muted or quiet.
+- A redesigned menu that fits its content, with a dark backdrop that moves while something plays, a live level meter and hover controls.
+- Simulator apps show their own name and icon, and web views show as Web content instead of com.apple.WebKit.GPU.
+- Each Mac shows its real name, what kind of Mac it is and whether it's online.
+- Install with git over HTTPS. Hush is now MIT licensed.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -16,5 +26,6 @@
 - Silence agents while keeping apps like Music and Zoom playing.
 - See and mute apps on another Mac over Tailscale.
 
+[0.3.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Pipedream-Ventures/hush/releases/tag/v0.1.0

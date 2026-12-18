@@ -7,7 +7,7 @@ enum Entry {
         // The app runs as .../MacOS/Hush; the CLI runs through the lowercase `hush` symlink.
         let invokedAs = (CommandLine.arguments[0] as NSString).lastPathComponent
         if invokedAs == "Hush" {
-            HushApp.main()
+            MainActor.assumeIsolated { HushApp.run() }
         } else {
             exit(CLI.run(Array(CommandLine.arguments.dropFirst())))
         }
@@ -25,7 +25,7 @@ enum CLI {
       hush silence            Mute everything except music and call apps
       hush kill <app>         Kill the app's audio helper processes
       hush open               Open the menu
-      --host <name>              Talk to another Mac's Hush (e.g. seths-mac-studio)
+      --host <name>              Talk to another Mac's Hush (e.g. mac-studio)
       --json                     Raw JSON
     """
 

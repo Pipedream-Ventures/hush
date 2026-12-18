@@ -85,6 +85,33 @@ private func owningApp(_ pid: pid_t) -> NSRunningApplication? {
     return nil
 }
 
+/// The `.app` bundle a binary lives in, if any.
+private func enclosingApp(_ path: String) -> String? {
+    var url = URL(fileURLWithPath: path)
+    while url.pathComponents.count > 1 {
+        url.deleteLastPathComponent()
+        if url.pathExtension == "app" { return url.path }
+    }
+    return nil
+}
+
+/// Processes launched inside an iOS Simulator descend from `launchd_sim`.
+private func isSimulatorProcess(_ pid: pid_t) -> Bool {
+    var current: pid_t? = pid
+    while let p = current, p > 1 {
+        if let path = processPath(p), path.hasSuffix("/launchd_sim") || path.contains("/CoreSimulator/") { return true }
+        current = parentPID(p)
+    }
+    return false
+}
+
+/// Readable names for system helpers that play audio on an app's behalf.
+func friendlyName(_ process: String) -> String {
+    if process.hasPrefix("com.apple.WebKit") { return "Web content" }
+    if process.hasPrefix("com.apple.") { return String(process.dropFirst("com.apple.".count)) }
+    return process
+}
+
 // MARK: - Mute via Core Audio process tap
 
 /// A private, muting tap over a set of process objects, kept alive by an aggregate device that reads it.
@@ -178,19 +205,24 @@ final class AudioMonitor: ObservableObject {
 
             var key: String
             var source: Source
-            if let path, path.contains("/CoreSimulator/Devices/") {
-                // iOS Simulator app: group under Simulator, keyed by the sim app's bundle.
-                let simulator = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"
+            if let path, path.contains("/CoreSimulator/Devices/"), let appPath = enclosingApp(path) {
+                // An app running in the iOS Simulator: show it by name with its own icon.
                 key = "sim:\(processBundle ?? processName)"
-                source = Source(id: key, name: "Simulator · \(processName)", bundleID: "com.apple.iphonesimulator",
-                                appPath: simulator, isPlaying: false, isMuted: false, helpers: [])
+                let name = FileManager.default.displayName(atPath: appPath).replacingOccurrences(of: ".app", with: "")
+                source = Source(id: key, name: name, bundleID: "com.apple.iphonesimulator",
+                                appPath: appPath, isPlaying: false, isMuted: false, helpers: [])
+            } else if isSimulatorProcess(pid) {
+                // A Simulator system process, like the WebKit GPU process behind a web view.
+                key = "sim:\(processBundle ?? processName)"
+                source = Source(id: key, name: friendlyName(processName), bundleID: "com.apple.iphonesimulator",
+                                appPath: nil, isPlaying: false, isMuted: false, helpers: [])
             } else if let app = owningApp(pid) {
                 key = app.bundleIdentifier ?? "pid:\(app.processIdentifier)"
                 source = Source(id: key, name: app.localizedName ?? processName, bundleID: app.bundleIdentifier,
                                 appPath: app.bundleURL?.path, isPlaying: false, isMuted: false, helpers: [])
             } else {
                 key = "pid:\(pid)"
-                source = Source(id: key, name: processName, bundleID: processBundle, appPath: nil,
+                source = Source(id: key, name: friendlyName(processName), bundleID: processBundle, appPath: nil,
                                 isPlaying: false, isMuted: false, helpers: [])
             }
 

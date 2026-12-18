@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hush: see what's playing audio on your Mac and shut it up.
 # From a clone:  ./install.sh
-# One-liner:     gh api repos/Pipedream-Ventures/hush/contents/install.sh -H "Accept: application/vnd.github.raw" | bash
+# One-liner:     curl -fsSL https://raw.githubusercontent.com/Pipedream-Ventures/hush/main/install.sh | bash
+# Build scratch: HUSH_BUILD_DIR=/path/to/cache ./install.sh  (defaults to .build)
 set -euo pipefail
 
 BOLD="\033[1m"; GREEN="\033[32m"; RED="\033[31m"; CYAN="\033[36m"; RESET="\033[0m"
@@ -18,22 +19,23 @@ if [[ ! -f "$src/Package.swift" ]]; then
   src="$HOME/.hush/src"
   if [[ -d "$src/.git" ]]; then git -C "$src" pull -q
   else
-    command -v gh >/dev/null || fail "Needs the GitHub CLI (brew install gh) to fetch the repo."
-    mkdir -p "$(dirname "$src")"; gh repo clone Pipedream-Ventures/hush "$src" -- -q
+    command -v git >/dev/null || fail "Needs git. Run: xcode-select --install"
+    mkdir -p "$(dirname "$src")"; git clone -q https://github.com/Pipedream-Ventures/hush.git "$src"
   fi
 fi
 cd "$src"
 
+build="${HUSH_BUILD_DIR:-.build}"
 info "Building…"
-swift build -c release 2>&1 | grep -E "error:" && fail "Build failed." || true
-swift build -c release >/dev/null
+swift build -c release --scratch-path "$build" 2>&1 | grep -E "error:" && fail "Build failed." || true
+swift build -c release --scratch-path "$build" >/dev/null
 
 app="$HOME/Applications/Hush.app"
 pkill -x Hush 2>/dev/null || true
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Hush.icns "$app/Contents/Resources/"
-cp .build/release/Hush "$app/Contents/MacOS/Hush"
+cp "$build/release/Hush" "$app/Contents/MacOS/Hush"
 cp Info.plist "$app/Contents/Info.plist"
 
 # A stable signing identity keeps the audio permission across rebuilds. Ad hoc if the keychain is locked (SSH).

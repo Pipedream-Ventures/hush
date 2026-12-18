@@ -1,53 +1,86 @@
-<p align="center"><img src="docs/hush.png" width="112" alt=""></p>
-<h1 align="center">Hush</h1>
-<p align="center">See which app is making noise on your Mac and mute it from the menu bar or Terminal.</p>
+<p align="center"><img src="docs/social.png" width="760" alt="HUSH"></p>
+<p align="center"><strong>See which app is making noise on your Mac and mute it from the menu bar or Terminal.</strong></p>
 
-<p align="center"><img src="docs/menu-both-macs.png" width="350" alt="Hush showing two simulators playing audio on a Mac Studio, with a mute button next to each one"></p>
+<p align="center"><img src="docs/menu.png" width="380" alt="Hush menu showing Music, Chrome, muted Safari, and a second Mac"></p>
+
+Hush lists every app playing audio (including background helpers spawned by browsers, web views, and the iOS Simulator) and mutes any of them with a single click. The app keeps running; you just don't hear it.
 
 ```sh
 hush             # See what's playing
 hush chrome      # Mute Chrome
-hush silence     # Silence agents
+hush silence     # Mute everything except music and calls
+hush unmute all  # Hear everything again
 ```
 
-## Install
+## Quick start
 
-You’ll need macOS 14.4 or later, Swift 6 and the [GitHub CLI](https://cli.github.com/) signed in with access to this repo.
+Requires **macOS 14.4+** and **Swift 6** (`xcode-select --install`).
 
 ```sh
-gh repo clone Pipedream-Ventures/hush && cd hush && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/Pipedream-Ventures/hush/main/install.sh | bash
 ```
 
-Already cloned it? Run `./install.sh`. Hush installs in `~/Applications`, links `hush` in `/usr/local/bin` or `~/.local/bin` and starts at login.
+<details>
+<summary>Or clone and build locally</summary>
+
+```sh
+git clone https://github.com/Pipedream-Ventures/hush.git && cd hush && ./install.sh
+```
+
+</details>
+
+Hush installs to `~/Applications/Hush.app`, links the `hush` CLI into `/usr/local/bin` or `~/.local/bin`, and launches at login. Re-run `./install.sh` anytime to update.
+
+## CLI
+
+| Command | What it does |
+| --- | --- |
+| `hush` | List every app currently playing or muted |
+| `hush <app>` | Mute an app (partial name or bundle ID) |
+| `hush unmute <app\|all>` | Unmute one app, or everything |
+| `hush silence` | Mute everything except music and call apps |
+| `hush kill <app>` | Quit an app's audio helper processes (never the app itself) |
+| `hush --host <name>` | Control Hush on another Mac over Tailscale |
+| `hush --json` | Machine-readable JSON output |
 
 ## How it works
 
-When an agent starts a video in T3’s browser, Hush shows **T3 Code** instead of a list of browser helpers. Click the speaker to mute the app with a Core Audio process tap. The video keeps playing. Click again to hear it, or run `hush unmute all`.
+Hush resolves each Core Audio process back to the app responsible for it, so a rogue video inside an embedded web view shows up under the app that opened it rather than as `com.apple.WebKit.GPU`. Clicking a row (or its speaker toggle) routes that process through a private silent Core Audio process tap. Hover any row to quit just the noisy helper process.
 
-**Silence agents** mutes everything playing right now except Music, Spotify, Podcasts, FaceTime, Zoom, TV, Slack and QuickTime Player. It also mutes calls in a browser.
+**Silence** mutes everything playing except Music, Spotify, Podcasts, FaceTime, Zoom, TV, Slack, and QuickTime Player.
+
+## Control other Macs
+
+Run Hush on each Mac on the same [Tailscale](https://tailscale.com) network. Run `hush --host mac-studio` from the terminal, or pin the other Mac directly in your menu bar:
+
+```sh
+defaults write fyi.hush peers -array mac-studio
+```
+
+Quit and reopen Hush. Each Mac gets its own section with its name, hardware icon, and live online status.
+
+Hush listens on port `47474` and only accepts connections from localhost and Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
 
 ## FAQ
 
 **Why does macOS ask for System Audio Recording?**
+The first time you mute an app, macOS asks for permission to attach a silent Core Audio tap. Hush records nothing and never writes audio to disk. Manage access in **System Settings → Privacy & Security → Screen & System Audio Recording**.
 
-The first time you mute an app, macOS asks for permission to route its audio through a silent tap. Hush records nothing. You can change access in System Settings → Privacy & Security → Screen & System Audio Recording.
+**Where's the menu bar icon?**
+On a MacBook with a notch, macOS can hide overflow icons. Hold `⌘` and drag another menu bar icon out of the way, or control Hush from Terminal with `hush`.
 
-**Where’s the icon?**
-
-On a MacBook, the notch can hide the speaker. Hold ⌘ and drag another menu bar icon to make room, or use `hush` in Terminal.
-
-**Can I mute a simulator on another Mac?**
-
-Run Hush on both Macs and connect them to the same Tailscale network. Try `hush --host mac-studio` with the other Mac’s Tailscale name. To keep it in the menu, run `defaults write fyi.hush peers -array mac-studio`, then quit and reopen Hush.
-
-Hush accepts commands on port 47474 from localhost and Tailscale addresses. The peers list controls which Macs appear in the menu. Any device that can reach that port over Tailscale can control Hush.
+**Does muting persist after quitting Hush?**
+No. Quitting Hush tears down its taps immediately and audio returns to normal.
 
 ---
 
 <p align="center">
-  <a href="https://github.com/Pipedream-Ventures/hush/releases">Releases</a> · <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/Pipedream-Ventures/hush/releases">Releases</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="LICENSE">MIT License</a> ·
+  Pair with <a href="https://github.com/sethmills21/SONIC">SONIC</a>
 </p>
 <p align="center">
   <a href="https://github.com/Pipedream-Ventures"><img src="docs/pipedream.png" width="84" alt="Pipedream Ventures"></a><br>
-  Made by <a href="https://github.com/Pipedream-Ventures">Pipedream Ventures</a>
+  Made by <a href="https://github.com/sethmills21">Seth Miller</a> at <a href="https://github.com/Pipedream-Ventures">Pipedream Ventures</a>
 </p>
