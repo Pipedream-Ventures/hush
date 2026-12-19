@@ -25,10 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         monitor = AudioMonitor()
-        server = RemoteServer(monitor: monitor)
         // defaults write fyi.hush peers -array mac-studio
         let peers = (UserDefaults.standard.stringArray(forKey: "peers") ?? []).map(Peer.init)
         status = StatusController(monitor: monitor, peers: peers)
+        server = RemoteServer(monitor: monitor) { [weak status] visible in
+            status?.setVisible(visible)
+        }
         try? SMAppService.mainApp.register()  // launch at login
 
         // `open Hush.app --args --open-menu [--capture file.png]` pops the menu, for screenshots.
@@ -86,6 +88,7 @@ final class StatusController: NSObject {
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
             button.toolTip = "Hush"
         }
+        item.isVisible = UserDefaults.standard.object(forKey: "statusBar") as? Bool ?? true
         glyphUpdates = monitor.$sources.sink { [weak self] sources in
             let state: Glyph.State = sources.contains { $0.isPlaying && !$0.isMuted } ? .playing
                 : sources.contains(where: \.isMuted) ? .hushed : .quiet
@@ -100,6 +103,12 @@ final class StatusController: NSObject {
         content.layer?.cornerCurve = .continuous
         content.layer?.masksToBounds = true
         return content
+    }
+
+    func setVisible(_ visible: Bool) {
+        UserDefaults.standard.set(visible, forKey: "statusBar")
+        if !visible && panel.isVisible { close() }
+        item.isVisible = visible
     }
 
     @objc private func toggle() {
