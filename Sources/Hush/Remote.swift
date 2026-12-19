@@ -8,9 +8,11 @@ final class RemoteServer {
     nonisolated static let port: UInt16 = 47474
     private var listener: NWListener?
     private let monitor: AudioMonitor
+    private let onStatusBarChange: (Bool) -> Void
 
-    init(monitor: AudioMonitor) {
+    init(monitor: AudioMonitor, onStatusBarChange: @escaping (Bool) -> Void = { _ in }) {
         self.monitor = monitor
+        self.onStatusBarChange = onStatusBarChange
         listener = try? NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: Self.port)!)
         listener?.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.accept(connection) }
@@ -55,6 +57,8 @@ final class RemoteServer {
         case ("POST", "kill", let id?): monitor.killHelpers(id)
         case ("POST", "silence", _): monitor.silenceAgents()
         case ("POST", "unmute", _): monitor.unmuteAll()
+        case ("POST", "statusbar", "on"): onStatusBarChange(true)
+        case ("POST", "statusbar", "off"): onStatusBarChange(false)
         default: return (404, Data())
         }
         return (200, (try? JSONEncoder().encode(monitor.sources)) ?? Data())

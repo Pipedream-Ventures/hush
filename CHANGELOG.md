@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1] - 2026-12-19
+
+### Added
+
+- `hush statusbar on|off` to show or hide the macOS menu bar badge while keeping CLI mode running.
+- Auto-starts Hush in the background when you run `hush` from Terminal and it isn't open yet.
+- `hush --version`.
+
 ## [0.3.0] - 2026-12-18
 
 ### Changed
@@ -26,6 +34,7 @@
 - Silence agents while keeping apps like Music and Zoom playing.
 - See and mute apps on another Mac over Tailscale.
 
+[0.3.1]: https://github.com/Pipedream-Ventures/hush/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Pipedream-Ventures/hush/releases/tag/v0.1.0
