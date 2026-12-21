@@ -64,24 +64,21 @@ enum CLI {
             return 0
         }
         if command == "open" {
-            launchApp(openMenu: true)
+            guard host == "localhost" else { fail("hush open only works on this Mac."); return 1 }
+            guard loadSources(host) != nil, request(host, "POST", "open") != nil else {
+                fail("Couldn't open the menu. Quit Hush, then run: hush open")
+                return 1
+            }
             return 0
         }
 
-        var current = request(host, "GET", "sources")
-        if current == nil && host == "localhost" {
-            launchApp(openMenu: false)
-            for _ in 0..<10 {
-                Thread.sleep(forTimeInterval: 0.25)
-                if let loaded = request(host, "GET", "sources") { current = loaded; break }
-            }
-        }
-        guard let current else {
+        guard let current = loadSources(host) else {
             fail("Hush isn't running on \(host). Start it with: open -a Hush")
             return 1
         }
 
         var path: String
+        var muting: String?  // the one app being muted, if any
         switch command {
         case "ls", "list": path = ""
         case "silence": path = "silence"
@@ -91,10 +88,12 @@ enum CLI {
                 fail(target.isEmpty ? "Which app? Try: hush \(command) chrome" : "Nothing called “\(target)” is playing on \(host).")
                 return 1
             }
+            if command == "mute" { muting = source.id }
             path = "\(command)/\(source.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? source.id)"
         default:
             // `hush chrome` mutes Chrome.
             if let source = match(args.joined(separator: " "), in: current) {
+                muting = source.id
                 path = "mute/\(source.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? source.id)"
                 break
             }
@@ -102,14 +101,50 @@ enum CLI {
             return 1
         }
 
-        let sources = path.isEmpty ? current : (request(host, "POST", path) ?? current)
+        var sources = current
+        if !path.isEmpty {
+            guard let updated = request(host, "POST", path) else {
+                fail("Hush on \(host) didn't respond, so nothing may have changed.")
+                return 1
+            }
+            sources = updated
+        }
+        // A mute counts once its tap is running, so wait for each one this command started.
+        let started = Set(sources.filter { $0.muteState == .pending && (path == "silence" || $0.id == muting) }.map(\.id))
+        let deadline = Date(timeIntervalSinceNow: 30)
+        while sources.contains(where: { started.contains($0.id) && $0.muteState == .pending }), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+            guard let updated = request(host, "GET", "sources") else {
+                fail("Lost contact with Hush on \(host) while muting.")
+                return 1
+            }
+            sources = updated
+        }
+        let unfinished = sources.filter { started.contains($0.id) && !$0.isMuted }
         if json {
             let data = (try? JSONEncoder().encode(sources)) ?? Data()
             print(String(decoding: data, as: UTF8.self))
         } else {
             printTable(sources)
         }
-        return 0
+        for source in unfinished {
+            fail(source.muteError ?? (source.muteState == .pending
+                ? "\(source.name) isn't muted yet. Look for a macOS permission prompt."
+                : "\(source.name) was unmuted before the mute took hold."))
+        }
+        return unfinished.isEmpty ? 0 : 1
+    }
+
+    /// What's playing, starting Hush first if it isn't running on this Mac.
+    private static func loadSources(_ host: String) -> [Source]? {
+        if let sources = request(host, "GET", "sources") { return sources }
+        guard host == "localhost" else { return nil }
+        launchApp()
+        for _ in 0..<10 {
+            Thread.sleep(forTimeInterval: 0.25)
+            if let sources = request(host, "GET", "sources") { return sources }
+        }
+        return nil
     }
 
     private static func match(_ query: String, in sources: [Source]) -> Source? {
@@ -124,7 +159,11 @@ enum CLI {
         guard !sources.isEmpty else { print("Nothing playing."); return }
         let width = sources.map(\.name.count).max() ?? 0
         for source in sources {
-            let state = source.isMuted ? "muted  " : (source.isPlaying ? "playing" : "quiet  ")
+            let state = switch source.muteState {
+            case .pending: "muting "
+            case .failed: "failed "
+            case nil: source.isMuted ? "muted  " : (source.isPlaying ? "playing" : "quiet  ")
+            }
             let dot = source.isMuted ? "○" : "●"
             var helpers: [String] = []
             for helper in source.helpers where !helpers.contains(helper.name) { helpers.append(helper.name) }
@@ -133,17 +172,11 @@ enum CLI {
         }
     }
 
-    private static func launchApp(openMenu: Bool) {
+    private static func launchApp() {
         let app = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.bundleURL.path : "Hush"
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        var arguments = app.hasSuffix(".app") ? [app] : ["-a", app]
-        if openMenu {
-            arguments += ["--args", "--open-menu"]
-        } else {
-            arguments.insert("-g", at: 0)
-        }
-        task.arguments = arguments
+        task.arguments = app.hasSuffix(".app") ? ["-g", app] : ["-g", "-a", app]
         try? task.run()
         task.waitUntilExit()
     }

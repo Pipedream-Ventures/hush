@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Apps show as muted only once they're actually silent. Until then Hush says "Muting…", or "Couldn't mute" with the reason.
+- `hush <app>` and `hush silence` wait for the mute to take hold, and exit with an error if it doesn't.
+- A mute that fails stops there instead of retrying every second. Mute the app again to retry.
+- `hush open` opens the menu when Hush is already running, even with the menu bar icon hidden.
+
 ## [0.3.1] - 2026-12-19
 
 ### Added
@@ -34,6 +43,7 @@
 - Silence agents while keeping apps like Music and Zoom playing.
 - See and mute apps on another Mac over Tailscale.
 
+[Unreleased]: https://github.com/Pipedream-Ventures/hush/compare/v0.3.1...HEAD
 [0.3.1]: https://github.com/Pipedream-Ventures/hush/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Pipedream-Ventures/hush/compare/v0.1.0...v0.2.0

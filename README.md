@@ -40,6 +40,7 @@ Hush installs to `~/Applications/Hush.app`, links the `hush` CLI into `/usr/loca
 | `hush unmute <app\|all>` | Unmute one app, or everything |
 | `hush silence` | Mute everything except music and call apps |
 | `hush kill <app>` | Quit an app's audio helper processes (never the app itself) |
+| `hush open` | Open the menu, even with the menu bar icon hidden |
 | `hush statusbar on\|off` | Show or hide the macOS menu bar badge (run pure CLI-only if you prefer) |
 | `hush --host <name>` | Control Hush on another Mac over Tailscale |
 | `hush --json` | Machine-readable JSON output |

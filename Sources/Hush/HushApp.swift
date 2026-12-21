@@ -28,9 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // defaults write fyi.hush peers -array mac-studio
         let peers = (UserDefaults.standard.stringArray(forKey: "peers") ?? []).map(Peer.init)
         status = StatusController(monitor: monitor, peers: peers)
-        server = RemoteServer(monitor: monitor) { [weak status] visible in
-            status?.setVisible(visible)
-        }
+        server = RemoteServer(monitor: monitor, onOpen: { [weak status] in status?.open() },
+                              onStatusBarChange: { [weak status] in status?.setVisible($0) })
         try? SMAppService.mainApp.register()  // launch at login
 
         // `open Hush.app --args --open-menu [--capture file.png]` pops the menu, for screenshots.
@@ -59,6 +58,7 @@ final class StatusController: NSObject {
                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private var hosting: NSHostingView<AnyView>!
     private var monitors: [Any] = []
+    private var isOpen: Bool { !monitors.isEmpty }
     private var glyphUpdates: AnyCancellable?
 
     init(monitor: AudioMonitor, peers: [Peer]) {
@@ -107,26 +107,37 @@ final class StatusController: NSObject {
 
     func setVisible(_ visible: Bool) {
         UserDefaults.standard.set(visible, forKey: "statusBar")
-        if !visible && panel.isVisible { close() }
+        if !visible && isOpen { close() }
         item.isVisible = visible
     }
 
     @objc private func toggle() {
-        panel.isVisible ? close() : open()
+        isOpen ? close() : open()
     }
 
+    /// The status icon's frame and screen, or nil when it's turned off or macOS has no room for it.
+    private var iconAnchor: (frame: NSRect, screen: NSScreen)? {
+        guard item.isVisible, let button = item.button, let window = button.window else { return nil }
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        // Inside the menu bar strip of some screen, not parked off to the side.
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }),
+              frame.midY >= screen.visibleFrame.maxY - 1 else { return nil }
+        return (frame, screen)
+    }
+
+    /// Opens under the status icon, or in the top right corner of the active screen without one.
     func open() {
-        guard let button = item.button, let window = button.window else { return }
-        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard !isOpen else { panel.makeKeyAndOrderFront(nil); return }
+        let icon = iconAnchor
+        guard let screen = (icon?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         hosting.layoutSubtreeIfNeeded()
         let size = hosting.intrinsicContentSize
-        let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
-        let x = min(max(anchor.midX - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
-        panel.setFrame(NSRect(x: x, y: anchor.minY - 6 - size.height, width: size.width, height: size.height), display: true)
+        let x = min(max((icon?.frame.midX ?? screen.maxX) - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
+        panel.setFrame(NSRect(x: x, y: (icon?.frame.minY ?? screen.maxY) - 6 - size.height, width: size.width, height: size.height), display: true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 }
-        button.highlight(true)
+        if icon != nil { item.button?.highlight(true) }
 
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
@@ -142,8 +153,11 @@ final class StatusController: NSObject {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         item.button?.highlight(false)
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; panel.animator().alphaValue = 0 }) { [panel] in
-            panel.orderOut(nil)
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; panel.animator().alphaValue = 0 }) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isOpen else { return }  // reopened during the fade
+                self.panel.orderOut(nil)
+            }
         }
     }
 
@@ -338,7 +352,7 @@ private struct MacSection: View {
                 }
                 Spacer(minLength: 8)
                 if let sources, !sources.isEmpty {
-                    if sources.contains(where: \.isMuted) {
+                    if sources.contains(where: { $0.isMuted || $0.muteState != nil }) {
                         HeaderAction(title: "Unmute", symbol: "speaker.wave.2", action: actions.unmuteAll)
                             .help("Unmute everything on this Mac")
                     }
@@ -393,6 +407,7 @@ private struct SourceRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .help(source.muteError ?? "")
             }
             Spacer(minLength: 6)
             if hovering && !source.helpers.isEmpty {
@@ -401,7 +416,7 @@ private struct SourceRow: View {
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
-            MuteToggle(muted: source.isMuted) { actions.toggle(source.id) }
+            MuteToggle(muted: source.isMuted, pending: source.muteState == .pending) { actions.toggle(source.id) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -421,6 +436,8 @@ private struct SourceRow: View {
     private var subtitle: String {
         var parts: [String] = []
         if source.isMuted { parts.append("Muted") }
+        if source.muteState == .pending { parts.append("Muting…") }
+        if source.muteState == .failed { parts.append("Couldn't mute") }
         let helpers = helperNames.filter { $0 != source.name }
         if source.id.hasPrefix("sim:") && !(source.isMuted && !helpers.isEmpty) { parts.append("Simulator") }
         parts += helpers
@@ -500,8 +517,11 @@ private struct LevelMeter: View {
 
 private struct MuteToggle: View {
     let muted: Bool
+    let pending: Bool
     let action: () -> Void
     @State private var hovering = false
+
+    private var label: String { pending ? "Cancel mute" : muted ? "Unmute" : "Mute" }
 
     var body: some View {
         Button(action: action) {
@@ -515,8 +535,8 @@ private struct MuteToggle: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hovering = $0 }
-        .help(muted ? "Unmute" : "Mute")
-        .accessibilityLabel(muted ? "Unmute" : "Mute")
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
