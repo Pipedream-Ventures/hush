@@ -9,9 +9,13 @@ struct Source: Identifiable, Codable, Equatable {
     var bundleID: String?
     var appPath: String?
     var isPlaying: Bool
-    var isMuted: Bool
+    var isMuted: Bool         // the tap is running and the app is silent
     var helpers: [Helper]     // processes playing audio that are not the app itself
+    var muteState: MuteState? // a mute that isn't in force; older Hush versions don't send it
+    var muteError: String?    // why it failed
 }
+
+enum MuteState: String, Codable { case pending, failed }
 
 struct Helper: Codable, Equatable, Hashable {
     var pid: Int32
@@ -114,6 +118,15 @@ func friendlyName(_ process: String) -> String {
 
 // MARK: - Mute via Core Audio process tap
 
+struct MuteFailure: Error {
+    let step: String
+    let status: OSStatus
+
+    static func check(_ step: String, _ status: OSStatus) throws {
+        if status != noErr { throw MuteFailure(step: step, status: status) }
+    }
+}
+
 /// A private, muting tap over a set of process objects, kept alive by an aggregate device that reads it.
 final class MuteTap {
     let processes: Set<AudioObjectID>
@@ -121,15 +134,15 @@ final class MuteTap {
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var ioProc: AudioDeviceIOProcID?
 
-    init?(processes: Set<AudioObjectID>, name: String) {
+    /// Returns only once the tap is running, which is when the audio goes silent.
+    init(processes: Set<AudioObjectID>, name: String) throws {
         self.processes = processes
         let description = CATapDescription(stereoMixdownOfProcesses: Array(processes))
         description.name = "Hush: \(name)"
         description.isPrivate = true
         description.muteBehavior = .muted
-        let tapStatus = AudioHardwareCreateProcessTap(description, &tapID)
-        NSLog("Hush tap for %@: status %d id %d", name, tapStatus, tapID)
-        guard tapStatus == noErr else { return nil }
+        // If a step throws, deinit tears down the ones before it.
+        try MuteFailure.check("create tap", AudioHardwareCreateProcessTap(description, &tapID))
 
         let aggregate: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Hush \(name)",
@@ -138,12 +151,10 @@ final class MuteTap {
             kAudioAggregateDeviceTapAutoStartKey: true,
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
         ]
-        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &deviceID) == noErr else { stop(); return nil }
+        try MuteFailure.check("create device", AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &deviceID))
         // Reading the tap keeps the mute in force. The block discards the audio.
-        let procStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProc, deviceID, nil, { _, _, _, _, _ in })
-        let startStatus = AudioDeviceStart(deviceID, ioProc)
-        NSLog("Hush aggregate %d ioproc %d start %d", deviceID, procStatus, startStatus)
-        guard procStatus == noErr, startStatus == noErr else { stop(); return nil }
+        try MuteFailure.check("create reader", AudioDeviceCreateIOProcIDWithBlock(&ioProc, deviceID, nil, { _, _, _, _, _ in }))
+        try MuteFailure.check("start device", AudioDeviceStart(deviceID, ioProc))
     }
 
     func stop() {
@@ -166,7 +177,6 @@ final class MuteTap {
 @MainActor
 final class AudioMonitor: ObservableObject {
     @Published private(set) var sources: [Source] = []
-    @Published private(set) var muteError: String?
 
     /// Apps "Silence agents" leaves alone: real listening, not agent noise.
     static let keepPlaying: Set<String> = [
@@ -174,13 +184,15 @@ final class AudioMonitor: ObservableObject {
         "us.zoom.xos", "com.apple.TV", "com.tinyspeck.slackmacgap", "com.apple.QuickTimePlayerX",
     ]
 
-    private var mutedKeys: Set<String> = []
+    private var mutedKeys: Set<String> = []       // what the user wants muted
+    private var failures: [String: String] = [:]  // mutes that failed, until the user acts on them
     private var taps: [String: MuteTap] = [:]
     private var pending: Set<String> = []
     private let tapQueue = DispatchQueue(label: "hush.taps")
     private var objectsByKey: [String: Set<AudioObjectID>] = [:]
     private var timer: Timer?
 
+    var muteError: String? { sources.lazy.compactMap(\.muteError).first }
     var isPlaying: Bool { sources.contains { $0.isPlaying && !$0.isMuted } }
 
     init() {
@@ -239,11 +251,19 @@ final class AudioMonitor: ObservableObject {
         }
 
         objectsByKey = objects
+        failures = failures.filter { objects[$0.key] != nil }
         syncTaps(names: groups.mapValues(\.name))
 
         let next = groups.values
-            .filter { $0.isPlaying || mutedKeys.contains($0.id) }
-            .map { var s = $0; s.isMuted = mutedKeys.contains(s.id); return s }
+            .filter { $0.isPlaying || mutedKeys.contains($0.id) || failures[$0.id] != nil }
+            .map {
+                var s = $0
+                let wanted = mutedKeys.contains(s.id)
+                s.isMuted = wanted && taps[s.id] != nil
+                s.muteError = failures[s.id]
+                s.muteState = s.muteError != nil ? .failed : (wanted && !s.isMuted ? .pending : nil)
+                return s
+            }
             .sorted { ($0.isPlaying ? 0 : 1, $0.name) < ($1.isPlaying ? 0 : 1, $1.name) }
         if next != sources { sources = next }
     }
@@ -260,21 +280,33 @@ final class AudioMonitor: ObservableObject {
             pending.insert(key)
             // Starting the tap can block for a long time while macOS asks for permission.
             tapQueue.async {
-                let tap = MuteTap(processes: processes, name: name)
-                DispatchQueue.main.async {
-                    self.pending.remove(key)
-                    guard let tap else {
-                        self.muteError = "Couldn't mute. Allow Hush under Privacy & Security → Screen & System Audio Recording."
-                        return
-                    }
-                    self.muteError = nil
-                    if self.mutedKeys.contains(key) { self.taps[key] = tap } else { self.tapQueue.async { tap.stop() } }
-                }
+                let result = Result { try MuteTap(processes: processes, name: name) }
+                DispatchQueue.main.async { self.finish(key, name: name, processes: processes, result) }
             }
         }
     }
 
+    private func finish(_ key: String, name: String, processes: Set<AudioObjectID>, _ result: Result<MuteTap, Error>) {
+        refresh()  // still pending, so this only updates the process list
+        pending.remove(key)
+        switch result {
+        case .success(let tap):
+            if mutedKeys.contains(key) { taps[key] = tap } else { tapQueue.async { tap.stop() } }
+        case .failure(let error):
+            NSLog("Hush couldn't mute %@: %@", name, "\(error)")
+            // If the app's audio processes changed meanwhile, the refresh below tries the new ones instead.
+            if mutedKeys.contains(key), objectsByKey[key] == processes {
+                let detail = (error as? MuteFailure).map { "\($0.step), error \($0.status)" } ?? "\(error)"
+                mutedKeys.remove(key)
+                failures[key] = "Couldn't mute \(name) (\(detail)). Try again, or check that Hush is allowed under "
+                    + "Privacy & Security → Screen & System Audio Recording."
+            }
+        }
+        refresh()
+    }
+
     func setMuted(_ key: String, _ muted: Bool) {
+        failures[key] = nil
         if muted { mutedKeys.insert(key) } else { mutedKeys.remove(key) }
         refresh()
     }
@@ -283,12 +315,14 @@ final class AudioMonitor: ObservableObject {
 
     func silenceAgents() {
         for source in sources where source.isPlaying && !Self.keepPlaying.contains(source.bundleID ?? "") {
+            failures[source.id] = nil
             mutedKeys.insert(source.id)
         }
         refresh()
     }
 
     func unmuteAll() {
+        failures.removeAll()
         mutedKeys.removeAll()
         refresh()
     }
